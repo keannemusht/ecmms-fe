@@ -74,7 +74,44 @@ export default function EmployeesPage() {
   const [editing, setEditing] = useState<Employee | null>(null);
   const [showImportModal, setShowImportModal] = useState(false);
   const [importFile, setImportFile] = useState<File | null>(null);
+  const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
   const [importing, setImporting] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
+  const [parsedImportRows, setParsedImportRows] = useState<Array<Record<string, unknown>>>([]);
+  const [importPreview, setImportPreview] = useState<{
+    mode: 'merge' | 'replace';
+    summary: {
+      totalRows: number;
+      totalEmployees: number;
+      newEmployees: number;
+      existingEmployees: number;
+      newContracts: number;
+      updatedContracts: number;
+      errorCount: number;
+      warningCount: number;
+      duplicateNameCount: number;
+    };
+    errors: string[];
+    warnings: string[];
+    previewItems: Array<{
+      nik: string;
+      name: string;
+      department: string;
+      position: string;
+      employmentType: string;
+      joinDate: string;
+      employeeAction: 'CREATE' | 'UPDATE';
+      existingContractsCount: number;
+      contracts: Array<{
+        contractNumber: string | null;
+        startDate: string;
+        endDate: string;
+        contractType: string;
+        action: 'NEW' | 'UPDATE' | 'REPLACE';
+        warning?: string;
+      }>;
+    }>;
+  } | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
   const [formError, setFormError] = useState('');
   const [formSuccess, setFormSuccess] = useState('');
@@ -284,14 +321,24 @@ export default function EmployeesPage() {
     }
   };
 
+  const resetImportState = () => {
+    setImportFile(null);
+    setImportPreview(null);
+    setParsedImportRows([]);
+    setPreviewing(false);
+    setImporting(false);
+  };
+
   const onPickImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     setImportFile(e.target.files?.[0] || null);
+    setImportPreview(null);
+    setParsedImportRows([]);
     e.target.value = '';
   };
 
   const handleImportSubmit = async () => {
-    if (!importFile || importing) return;
-    setImporting(true);
+    if (!importFile || previewing) return;
+    setPreviewing(true);
     const reader = new FileReader();
     reader.onload = async (evt) => {
       try {
@@ -429,18 +476,44 @@ export default function EmployeesPage() {
           });
         }
 
-        const res = await api.post('/employees/bulk-import', { employees: formatted });
-        toast.success(res.data.message);
-        setShowImportModal(false);
-        setImportFile(null);
-        fetchEmployees();
+        if (formatted.length === 0) {
+          toast.warning('Tidak ada baris data yang dapat dibaca dari file.', 'File Kosong');
+          setPreviewing(false);
+          return;
+        }
+
+        const res = await api.post('/employees/bulk-import/preview', {
+          employees: formatted,
+          importMode,
+        });
+        setParsedImportRows(formatted);
+        setImportPreview(res.data);
       } catch (err) {
         toast.error(getApiError(err) || t.common.error);
       } finally {
-        setImporting(false);
+        setPreviewing(false);
       }
     };
     reader.readAsBinaryString(importFile);
+  };
+
+  const handleConfirmImport = async () => {
+    if (parsedImportRows.length === 0 || importing) return;
+    setImporting(true);
+    try {
+      const res = await api.post('/employees/bulk-import', {
+        employees: parsedImportRows,
+        importMode,
+      });
+      toast.success(res.data.message);
+      setShowImportModal(false);
+      resetImportState();
+      fetchEmployees();
+    } catch (err) {
+      toast.error(getApiError(err) || t.common.error);
+    } finally {
+      setImporting(false);
+    }
   };
 
   const handleDelete = async (id: string, name: string) => {
@@ -1042,54 +1115,249 @@ export default function EmployeesPage() {
       </Modal>
 
       {/* Import Modal */}
-      <Modal open={showImportModal} onClose={() => setShowImportModal(false)} title={t.employees.importTitle}>
-        <div className="space-y-4">
-          <div className="text-center">
-            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-[10px] bg-accent-soft text-accent">
-              <FileSpreadsheet size={22} />
+      <Modal
+        open={showImportModal}
+        onClose={() => {
+          setShowImportModal(false);
+          resetImportState();
+        }}
+        title={importPreview ? 'Pratinjau & Validasi Import Karyawan' : t.employees.importTitle}
+        size={importPreview ? 'xl' : 'md'}
+      >
+        {!importPreview ? (
+          <div className="space-y-4">
+            <div className="text-center">
+              <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-[10px] bg-accent-soft text-accent">
+                <FileSpreadsheet size={22} />
+              </div>
+              <p className="text-xs text-ink-2">{t.employees.importSubtitle}</p>
             </div>
-            <p className="text-xs text-ink-2">{t.employees.importSubtitle}</p>
-          </div>
 
-          <input
-            ref={importInputRef}
-            type="file"
-            accept=".xlsx, .xls, .csv"
-            onChange={onPickImportFile}
-            className="hidden"
-          />
+            <input
+              ref={importInputRef}
+              type="file"
+              accept=".xlsx, .xls, .csv"
+              onChange={onPickImportFile}
+              className="hidden"
+            />
 
-          <button
-            type="button"
-            onClick={() => importInputRef.current?.click()}
-            className={cn(
-              'flex w-full items-center justify-center gap-2 rounded-[6px] border border-dashed px-4 py-4 text-xs font-semibold transition-colors',
-              importFile
-                ? 'border-active/40 bg-active/10 text-ink'
-                : 'border-line bg-base text-ink-2 hover:border-accent hover:text-accent'
-            )}
-          >
-            <FileSpreadsheet size={16} className={importFile ? 'text-active' : 'text-accent'} />
-            {importFile ? importFile.name : t.employees.chooseFile}
-          </button>
-
-          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
-            <Button
+            <button
               type="button"
-              variant="secondary"
-              className="w-full sm:w-auto"
-              onClick={() => {
-                setShowImportModal(false);
-                setImportFile(null);
-              }}
+              onClick={() => importInputRef.current?.click()}
+              className={cn(
+                'flex w-full items-center justify-center gap-2 rounded-[6px] border border-dashed px-4 py-4 text-xs font-semibold transition-colors',
+                importFile
+                  ? 'border-active/40 bg-active/10 text-ink'
+                  : 'border-line bg-base text-ink-2 hover:border-accent hover:text-accent'
+              )}
             >
-              {t.common.cancel}
-            </Button>
-            <Button type="button" variant="primary" onClick={handleImportSubmit} disabled={!importFile || importing} className="w-full sm:w-auto">
-              <Upload size={14} /> {importing ? t.common.loading : t.employees.importBtn}
-            </Button>
+              <FileSpreadsheet size={16} className={importFile ? 'text-active' : 'text-accent'} />
+              {importFile ? importFile.name : t.employees.chooseFile}
+            </button>
+
+            {/* Mode Import */}
+            <div className="rounded-[6px] border border-line bg-muted/40 p-3 space-y-1.5">
+              <div className="text-[11px] font-semibold text-ink">Mode Import Riwayat Kontrak</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setImportMode('merge')}
+                  className={cn(
+                    'rounded-[6px] border px-3 py-2 text-left text-xs transition-colors',
+                    importMode === 'merge'
+                      ? 'border-accent bg-accent-soft/60 text-ink font-semibold'
+                      : 'border-line bg-surface text-ink-2 hover:border-accent/50'
+                  )}
+                >
+                  <div>Gabung / Update (Disarankan)</div>
+                  <div className="text-[10px] font-normal text-ink-3 mt-0.5">Riwayat kontrak lama tetap aman, hanya menambah/melengkapi data baru.</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setImportMode('replace')}
+                  className={cn(
+                    'rounded-[6px] border px-3 py-2 text-left text-xs transition-colors',
+                    importMode === 'replace'
+                      ? 'border-expired/60 bg-expired/10 text-ink font-semibold'
+                      : 'border-line bg-surface text-ink-2 hover:border-line-strong'
+                  )}
+                >
+                  <div>Timpa Semua Kontrak</div>
+                  <div className="text-[10px] font-normal text-ink-3 mt-0.5">Menghapus seluruh kontrak lama untuk NIK di file dan menggantinya.</div>
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                variant="secondary"
+                className="w-full sm:w-auto"
+                onClick={() => {
+                  setShowImportModal(false);
+                  resetImportState();
+                }}
+              >
+                {t.common.cancel}
+              </Button>
+              <Button type="button" variant="primary" onClick={handleImportSubmit} disabled={!importFile || previewing} className="w-full sm:w-auto">
+                <Upload size={14} /> {previewing ? 'Memvalidasi...' : 'Validasi & Pratinjau'}
+              </Button>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="space-y-3.5">
+            {/* Summary KPI */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="rounded-[6px] border border-line bg-muted/40 p-2.5">
+                <div className="text-[10px] font-semibold uppercase text-ink-3">Total Karyawan</div>
+                <div className="text-lg font-bold text-ink">{importPreview.summary.totalEmployees}</div>
+                <div className="text-[10px] text-ink-2">
+                  {importPreview.summary.newEmployees} baru · {importPreview.summary.existingEmployees} update
+                </div>
+              </div>
+              <div className="rounded-[6px] border border-line bg-muted/40 p-2.5">
+                <div className="text-[10px] font-semibold uppercase text-ink-3">Kontrak Baru</div>
+                <div className="text-lg font-bold text-active">{importPreview.summary.newContracts}</div>
+                <div className="text-[10px] text-ink-2">Mode: {importPreview.mode === 'merge' ? 'Gabung (Merge)' : 'Timpa (Replace)'}</div>
+              </div>
+              <div className="rounded-[6px] border border-line bg-muted/40 p-2.5">
+                <div className="text-[10px] font-semibold uppercase text-ink-3">Update Kontrak</div>
+                <div className="text-lg font-bold text-accent">{importPreview.summary.updatedContracts}</div>
+                <div className="text-[10px] text-ink-2">Periode/nomor cocok di DB</div>
+              </div>
+              <div className={cn(
+                'rounded-[6px] border p-2.5',
+                importPreview.summary.errorCount > 0 || importPreview.summary.warningCount > 0
+                  ? 'border-amber-500/40 bg-amber-500/10'
+                  : 'border-line bg-muted/40'
+              )}>
+                <div className="text-[10px] font-semibold uppercase text-ink-3">Error / Peringatan</div>
+                <div className="text-lg font-bold text-ink">
+                  {importPreview.summary.errorCount} / {importPreview.summary.warningCount}
+                </div>
+                <div className="text-[10px] text-ink-2">
+                  {importPreview.summary.errorCount === 0 && importPreview.summary.warningCount === 0 ? 'Data bersih siap import' : 'Periksa catatan di bawah'}
+                </div>
+              </div>
+            </div>
+
+            {/* Errors & Warnings */}
+            {importPreview.errors.length > 0 && (
+              <div className="rounded-[6px] border border-expired/30 bg-expired/10 p-2.5 text-xs text-expired max-h-28 overflow-y-auto space-y-1">
+                <div className="font-semibold">Error Validasi ({importPreview.errors.length} baris dilewati):</div>
+                {importPreview.errors.map((err, idx) => (
+                  <div key={idx}>• {err}</div>
+                ))}
+              </div>
+            )}
+
+            {importPreview.warnings.length > 0 && (
+              <div className="rounded-[6px] border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-200 max-h-28 overflow-y-auto space-y-1">
+                <div className="font-semibold">Peringatan ({importPreview.warnings.length}):</div>
+                {importPreview.warnings.map((w, idx) => (
+                  <div key={idx}>• {w}</div>
+                ))}
+              </div>
+            )}
+
+            {/* Preview Table */}
+            <div className="max-h-[42vh] overflow-auto rounded-[6px] border border-line">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 bg-muted text-[10px] uppercase text-ink-2 border-b border-line">
+                  <tr>
+                    <th className="px-3 py-2">NIK / Nama</th>
+                    <th className="px-3 py-2">Dept / Jabatan</th>
+                    <th className="px-3 py-2">Status Karyawan</th>
+                    <th className="px-3 py-2">Rincian Kontrak di File</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line bg-surface">
+                  {importPreview.previewItems.map((item) => (
+                    <tr key={item.nik} className="align-top hover:bg-muted/30">
+                      <td className="px-3 py-2">
+                        <div className="font-semibold text-ink">{item.name}</div>
+                        <div className="text-[11px] font-mono text-ink-3">{item.nik} · {item.employmentType}</div>
+                      </td>
+                      <td className="px-3 py-2 text-ink-2">
+                        <div>{item.department}</div>
+                        <div className="text-[11px] text-ink-3">{item.position}</div>
+                      </td>
+                      <td className="px-3 py-2">
+                        <span className={cn(
+                          'inline-flex rounded px-1.5 py-0.5 text-[10px] font-semibold',
+                          item.employeeAction === 'CREATE'
+                            ? 'bg-active/15 text-active'
+                            : 'bg-accent/15 text-accent'
+                        )}>
+                          {item.employeeAction === 'CREATE' ? 'Karyawan Baru' : `Update (${item.existingContractsCount} kontrak lama)`}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2 space-y-1">
+                        {item.contracts.length === 0 ? (
+                          <span className="text-[11px] text-ink-3">Tanpa baris kontrak</span>
+                        ) : (
+                          item.contracts.map((c, idx) => (
+                            <div key={idx} className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                              <span className={cn(
+                                'rounded px-1.5 py-0.5 text-[10px] font-semibold',
+                                c.action === 'NEW'
+                                  ? 'bg-active/15 text-active'
+                                  : c.action === 'UPDATE'
+                                  ? 'bg-accent/15 text-accent'
+                                  : 'bg-expired/15 text-expired'
+                              )}>
+                                {c.action === 'NEW' ? '+Baru' : c.action === 'UPDATE' ? 'Update' : 'Timpa'}
+                              </span>
+                              <span className="font-mono text-ink">{c.startDate} s/d {c.endDate}</span>
+                              {c.contractNumber && <span className="text-ink-2">({c.contractNumber})</span>}
+                              {c.warning && <span className="text-amber-700 dark:text-amber-300 font-medium">⚠ {c.warning}</span>}
+                            </div>
+                          ))
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-between items-center gap-2 pt-2 border-t border-line">
+              <Button
+                type="button"
+                variant="secondary"
+                className="w-full sm:w-auto"
+                disabled={importing}
+                onClick={() => setImportPreview(null)}
+              >
+                Kembali / Ganti File
+              </Button>
+              <div className="flex flex-col-reverse sm:flex-row gap-2 w-full sm:w-auto">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="w-full sm:w-auto"
+                  disabled={importing}
+                  onClick={() => {
+                    setShowImportModal(false);
+                    resetImportState();
+                  }}
+                >
+                  {t.common.cancel}
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  onClick={handleConfirmImport}
+                  disabled={importing || importPreview.summary.totalEmployees === 0}
+                  className="w-full sm:w-auto"
+                >
+                  <Upload size={14} /> {importing ? 'Menyimpan...' : `Konfirmasi & Simpan (${importPreview.summary.totalEmployees} Karyawan)`}
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
       </Modal>
     </AppShell>
   );

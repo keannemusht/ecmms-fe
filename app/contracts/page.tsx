@@ -161,6 +161,7 @@ export default function ContractsPage() {
 
   const [formError, setFormError] = useState('');
   const [formSuccess, setFormSuccess] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   const activeDateSortCount = useMemo(() => {
     let count = 0;
@@ -322,8 +323,10 @@ export default function ContractsPage() {
 
   const handleCreateContract = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setFormError('');
     setFormSuccess('');
+    setSubmitting(true);
     try {
       await api.post('/contracts', newContractData);
       toast.success('Kontrak baru berhasil dibuat!', 'Berhasil');
@@ -332,16 +335,19 @@ export default function ContractsPage() {
       setTimeout(() => {
         setShowAddModal(false);
         setFormSuccess('');
+        setSubmitting(false);
       }, 1000);
     } catch (err) {
       const msg = getApiError(err);
       toast.error(msg, 'Gagal Menyimpan Kontrak');
       setFormError(msg);
+      setSubmitting(false);
     }
   };
 
   const handleExtendContract = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     if (!selectedContract) return;
     if (!contractEvaluation) {
       const err = 'Tindak lanjut terkunci: Karyawan belum memiliki form penilaian kontrak.';
@@ -357,6 +363,7 @@ export default function ContractsPage() {
     }
     setFormError('');
     setFormSuccess('');
+    setSubmitting(true);
     try {
       const finalContractNumber = extendData.newContractNumber.trim() || undefined;
       const payload = {
@@ -371,11 +378,13 @@ export default function ContractsPage() {
       setTimeout(() => {
         setShowExtendModal(false);
         setFormSuccess('');
+        setSubmitting(false);
       }, 1000);
     } catch (err) {
       const msg = getApiError(err);
       toast.error(msg, 'Gagal Memproses Tindak Lanjut');
       setFormError(msg);
+      setSubmitting(false);
     }
   };
 
@@ -1353,7 +1362,9 @@ export default function ContractsPage() {
           </Field>
           <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
             <Button type="button" variant="secondary" onClick={() => setShowAddModal(false)} className="w-full sm:w-auto">{t.common.cancel}</Button>
-            <Button type="submit" variant="primary" className="w-full sm:w-auto">{t.contracts.save}</Button>
+            <Button type="submit" variant="primary" disabled={submitting} className="w-full sm:w-auto">
+              {submitting ? 'Menyimpan...' : t.contracts.save}
+            </Button>
           </div>
         </form>
       </Modal>
@@ -1901,7 +1912,7 @@ export default function ContractsPage() {
             <Button
               type="submit"
               variant={extendData.actionType === 'SELESAI_KONTRAK' ? 'danger' : 'accent'}
-              disabled={evalLoading || !contractEvaluation || contractEvaluation.status !== 'COMPLETED' || isNotNewestContract}
+              disabled={submitting || evalLoading || !contractEvaluation || contractEvaluation.status !== 'COMPLETED' || isNotNewestContract}
               className="w-full sm:w-auto"
               title={
                 isNotNewestContract

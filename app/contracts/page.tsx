@@ -64,6 +64,7 @@ import {
 import { useDebouncedValue } from '../lib/useDebouncedValue';
 import { Contract, Employee, ContractEvaluation } from '../lib/types';
 import SearchableEmployeeSelect from '../components/SearchableEmployeeSelect';
+import PrintPkwtModal, { PrintablePkwtContract } from '../components/PrintPkwtModal';
 
 const STATUS_FILTERS = [
   { labelKey: 'allStatus', value: '' },
@@ -86,6 +87,7 @@ export default function ContractsPage() {
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search);
   const [loading, setLoading] = useState(true);
+  const [printingContract, setPrintingContract] = useState<PrintablePkwtContract | null>(null);
   const PAGE_SIZE = 10;
   const [page, setPage] = useState(1);
 
@@ -1157,6 +1159,11 @@ export default function ContractsPage() {
                               <ExternalLink size={12} />
                             </Button>
                           )}
+                          {c.contractType !== 'PKWTT' && (
+                            <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); setPrintingContract(c); }} title="Cetak Dokumen PKWT">
+                              <Printer size={14} className="text-accent" />
+                            </Button>
+                          )}
                           <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); openEditModalFor(c); }} title={t.common.edit}>
                             <Pencil size={14} />
                           </Button>
@@ -2151,6 +2158,11 @@ export default function ContractsPage() {
             {formError && <div className="rounded-[6px] border border-expired/30 bg-expired/10 p-3 text-xs text-expired">{formError}</div>}
 
             <div className="flex justify-end gap-2 pt-2">
+              {user?.role !== 'USER' && selectedContract.contractType !== 'PKWTT' && (
+                <Button variant="secondary" onClick={() => setPrintingContract(selectedContract)}>
+                  <Printer size={14} /> Cetak PKWT
+                </Button>
+              )}
               {user?.role !== 'USER' && selectedContract.employee?.phone && (
                 <Button variant="accent" onClick={() => sendWhatsApp(selectedContract)} disabled={waSending}>
                   <MessageSquare size={14} /> {waSending ? t.common.loading : t.contracts.sendWhatsApp}
@@ -2174,6 +2186,12 @@ export default function ContractsPage() {
           </Button>
         </div>
       </Modal>
+
+      <PrintPkwtModal
+        open={Boolean(printingContract)}
+        onClose={() => setPrintingContract(null)}
+        contract={printingContract}
+      />
     </AppShell>
   );
 }

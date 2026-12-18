@@ -3,12 +3,13 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { ArrowLeft, Building2, Briefcase, Mail, Phone, Calendar, FileCheck, History, User, Pencil, Check, X } from 'lucide-react';
+import { ArrowLeft, Building2, Briefcase, Mail, Phone, Calendar, FileCheck, History, User, Pencil, Check, X, Printer } from 'lucide-react';
 import api from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { useUI } from '../../context/UIContext';
 import AppShell from '../../components/AppShell';
-import { Card, PageHeader, Badge, cn } from '../../components/ui';
+import { Card, PageHeader, Badge, Button, cn } from '../../components/ui';
+import PrintPkwtModal, { PrintablePkwtContract } from '../../components/PrintPkwtModal';
 import {
   formatDate,
   contractStatusTone,
@@ -41,6 +42,7 @@ export default function EmployeeDetailPage() {
   const [seqDraft, setSeqDraft] = useState(1);
   const [savingSeq, setSavingSeq] = useState(false);
   const [seqError, setSeqError] = useState('');
+  const [printingContract, setPrintingContract] = useState<PrintablePkwtContract | null>(null);
 
   const startEditSeq = (c: Contract) => {
     setEditingSeqId(c.id);
@@ -316,9 +318,21 @@ export default function EmployeeDetailPage() {
                             {t.status[contractStatusKey(c.status) as 'aktif'] ?? c.status}
                           </Badge>
                         </div>
-                        <span className="text-[11px] text-ink-2">
-                          {formatDate(c.startDate)} — {c.contractType === 'PKWTT' || new Date(c.endDate).getFullYear() >= 2099 ? 'Tetap' : formatDate(c.endDate)}
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] text-ink-2">
+                            {formatDate(c.startDate)} — {c.contractType === 'PKWTT' || new Date(c.endDate).getFullYear() >= 2099 ? 'Tetap' : formatDate(c.endDate)}
+                          </span>
+                          {user?.role !== 'USER' && c.contractType !== 'PKWTT' && (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => setPrintingContract({ ...c, employee })}
+                              title="Cetak Dokumen PKWT"
+                            >
+                              <Printer size={12} /> Cetak PKWT
+                            </Button>
+                          )}
+                        </div>
                       </div>
 
                     {c.notes && (
@@ -353,6 +367,12 @@ export default function EmployeeDetailPage() {
           )}
         </Card>
       )}
+
+      <PrintPkwtModal
+        open={Boolean(printingContract)}
+        onClose={() => setPrintingContract(null)}
+        contract={printingContract}
+      />
     </AppShell>
   );
 }
